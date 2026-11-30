@@ -1,8 +1,10 @@
 import { getAuthSession, UserData } from "@/services/authService"; // [+] tambahan
 import { homeStyles } from "@/styles/homeStyles";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router"; // [~] dimodifikasi (useLocalSearchParams dihapus)
-import { useEffect, useState } from "react"; // [+] tambahan
+//import { router } from "expo-router";//// [~] dimodifikasi (useLocalSearchParams dihapus)
+//import { useEffect, useState } from "react"; // [+] tambahan//
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -10,11 +12,19 @@ export default function HomeScreen() {
   // [~] dimodifikasi: ganti useLocalSearchParams email menjadi state user dari sesi
   const [user, setUser] = useState<UserData | null>(null);
 
-  useEffect(() => {
-    getAuthSession().then((session) => {
-      if (session) setUser(session.user);
-    });
-  }, []);
+  // useEffect(() => {
+  //   getAuthSession().then((session) => {
+  //     if (session) setUser(session.user);
+  //   });
+  // }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      getAuthSession().then((session) => {
+        if (session) setUser(session.user);
+      });
+    }, []),
+  );
 
   const handleMenuPress = (menuName: string, targetRoute?: string) => {
     if (targetRoute) {
