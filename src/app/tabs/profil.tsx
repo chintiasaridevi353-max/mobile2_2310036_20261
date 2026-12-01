@@ -4,6 +4,7 @@ import {
   fetchProfileApi,
   getAuthSession,
   logoutApi,
+  UnauthorizedError,
   updatePasswordApi,
   updateProfileApi,
   updateStoredUser,
@@ -52,9 +53,11 @@ export default function ProfilScreen() {
   // State Upload Foto Profil & Logout
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loadingLogout, setLoadingLogout] = useState(false);
+  const [photoLoadError, setPhotoLoadError] = useState(false);
 
   const fillProfileForm = (u: UserData) => {
     setUser(u);
+    setPhotoLoadError(false);
     setName(u.name || "");
     setEmail(u.email || "");
     setNoHp(u.no_hp || "");
@@ -74,7 +77,11 @@ export default function ProfilScreen() {
             fillProfileForm(fresh.user);
             await updateStoredUser(fresh.user);
           }
-        } catch {
+        } catch (error) {
+          if (active && error instanceof UnauthorizedError) {
+            await clearAuthSession();
+            router.replace("/login");
+          }
           // Jika offline sementara, tetap tampilkan cache AsyncStorage
         }
       });
@@ -154,6 +161,12 @@ export default function ProfilScreen() {
         res.message || "Foto profil berhasil diperbarui.",
       );
     } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        await clearAuthSession();
+        Alert.alert("Sesi Habis", error.message);
+        router.replace("/login");
+        return;
+      }
       const msg =
         error instanceof Error
           ? error.message
@@ -192,6 +205,12 @@ export default function ProfilScreen() {
       await updateStoredUser(res.user);
       Alert.alert("Berhasil", res.message || "Profil berhasil diperbarui.");
     } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        await clearAuthSession();
+        Alert.alert("Sesi Habis", error.message);
+        router.replace("/login");
+        return;
+      }
       const msg =
         error instanceof Error
           ? error.message
@@ -244,6 +263,12 @@ export default function ProfilScreen() {
       setConfirmPassword("");
       Alert.alert("Berhasil", res.message);
     } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        await clearAuthSession();
+        Alert.alert("Sesi Habis", error.message);
+        router.replace("/login");
+        return;
+      }
       const msg =
         error instanceof Error
           ? error.message
@@ -284,12 +309,13 @@ export default function ProfilScreen() {
         {/* Kartu Header Avatar + Tombol Kamera & Galeri */}
         <View style={tabStyles.profileHeaderCard}>
           <View style={tabStyles.profileAvatar}>
-            {photoUrl ? (
+            {photoUrl && !photoLoadError ? (
               <Image
                 source={{ uri: photoUrl }}
                 style={tabStyles.profileAvatarImage}
                 contentFit="cover"
                 transition={200}
+                onError={() => setPhotoLoadError(true)}
               />
             ) : (
               <Ionicons name="person" size={40} color="#2563EB" />

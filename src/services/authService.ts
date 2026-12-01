@@ -1,5 +1,6 @@
 import { API_ENDPOINTS } from "@/config/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system";
 import { Platform } from "react-native";
 
 const AUTH_TOKEN_KEY = "@chintiaapp_token";
@@ -68,11 +69,44 @@ export interface PhotoUploadAsset {
   mimeType?: string | null;
 }
 
+export class UnauthorizedError extends Error {
+  constructor(message = "Sesi login telah berakhir. Silakan login kembali.") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
+function isNetworkError(error: unknown): boolean {
+  if (error instanceof TypeError) {
+    return true;
+  }
+  if (error instanceof Error) {
+    return (
+      error.name === "FetchError" ||
+      error.message.startsWith("fetch failed:") ||
+      error.message.includes("Network request failed")
+    );
+  }
+  return false;
+}
+
+function toNetworkError(error: unknown, fallbackMessage: string): never {
+  if (isNetworkError(error)) {
+    throw new Error(fallbackMessage);
+  }
+  throw error;
+}
+
 // Helper pembantu agar parsing error dari Laravel seragam dan rapi
 async function handleApiResponse<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401) {
+      throw new UnauthorizedError(
+        data?.message || "Sesi login telah berakhir. Silakan login kembali.",
+      );
+    }
     // Jika Laravel mengembalikan error validasi 422 (misal: { errors: { email: ["..."] } })
     if (data?.errors) {
       const firstKey = Object.keys(data.errors)[0];
@@ -104,12 +138,10 @@ export async function loginApi(payload: LoginPayload): Promise<AuthResponse> {
 
     return await handleApiResponse<AuthResponse>(response);
   } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Tidak dapat terhubung ke server Laravel. Pastikan server berjalan (--host=0.0.0.0) dan IP Wi-Fi sudah benar.",
-      );
-    }
-    throw error;
+    toNetworkError(
+      error,
+      "Tidak dapat terhubung ke server. Periksa koneksi internet Anda dan coba lagi.",
+    );
   }
 }
 
@@ -129,12 +161,10 @@ export async function registerApi(
 
     return await handleApiResponse<AuthResponse>(response);
   } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Tidak dapat terhubung ke server Laravel. Periksa koneksi Wi-Fi dan alamat API_BASE_URL.",
-      );
-    }
-    throw error;
+    toNetworkError(
+      error,
+      "Tidak dapat terhubung ke server. Periksa koneksi internet Anda dan coba lagi.",
+    );
   }
 }
 
@@ -196,12 +226,10 @@ export async function fetchProfileApi(token: string): Promise<ProfileResponse> {
     });
     return await handleApiResponse<ProfileResponse>(response);
   } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Tidak dapat terhubung ke server Laravel. Periksa koneksi Wi-Fi Anda.",
-      );
-    }
-    throw error;
+    toNetworkError(
+      error,
+      "Tidak dapat terhubung ke server. Periksa koneksi internet Anda.",
+    );
   }
 }
 
@@ -222,12 +250,10 @@ export async function updateProfileApi(
     });
     return await handleApiResponse<ProfileResponse>(response);
   } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Gagal menghubungi server saat menyimpan profil. Cek koneksi Wi-Fi.",
-      );
-    }
-    throw error;
+    toNetworkError(
+      error,
+      "Gagal menghubungi server saat menyimpan profil. Periksa koneksi internet Anda.",
+    );
   }
 }
 
@@ -248,62 +274,47 @@ export async function updatePasswordApi(
     });
     return await handleApiResponse<BasicMessageResponse>(response);
   } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Gagal menghubungi server saat mengganti kata sandi. Cek koneksi Wi-Fi.",
-      );
-    }
-    throw error;
+    toNetworkError(
+      error,
+      "Gagal menghubungi server saat mengganti kata sandi. Periksa koneksi internet Anda.",
+    );
   }
 }
 
-// 8. Upload Foto Profil (FormData Multipart — Mendukung HP & Expo Web)
+// 8. Upload Foto Profil - Gunakan base64 untuk reliability
 export async function uploadProfilePhotoApi(
   token: string,
   asset: PhotoUploadAsset,
 ): Promise<ProfileResponse> {
   try {
-    const formData = new FormData();
-    const fallbackExt =
-      asset.mimeType === "image/png"
-        ? "png"
-        : asset.mimeType === "image/webp"
-          ? "webp"
-          : "jpg";
-    const fileName = asset.fileName || `profile_${Date.now()}.${fallbackExt}`;
+    // Baca file sebagai base64
+    const base64 = await FileSystem.readAsStringAsync(asset.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    // Tentukan mime type
     const mimeType = asset.mimeType || "image/jpeg";
-
-    if (Platform.OS === "web") {
-      const blobResponse = await fetch(asset.uri);
-      const blob = await blobResponse.blob();
-      formData.append("foto", blob, fileName);
-    } else {
-      formData.append("foto", {
-        uri: asset.uri,
-        name: fileName,
-        type: mimeType,
-      } as unknown as Blob);
-    }
-
-    // PENTING: Jangan menuliskan header "Content-Type" manual saat mengirim FormData,
-    // karena fetch() akan otomatis membuat boundary multipart yang benar!
+    
+    // Kirim sebagai JSON dengan base64
     const response = await fetch(API_ENDPOINTS.UPDATE_PHOTO, {
       method: "POST",
       headers: {
         Accept: "application/json",
+        "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: formData,
+      body: JSON.stringify({
+        foto_base64: base64,
+        mime_type: mimeType,
+      }),
     });
 
     return await handleApiResponse<ProfileResponse>(response);
   } catch (error) {
-    if (error instanceof TypeError) {
-      throw new Error(
-        "Gagal mengunggah foto ke server. Pastikan server menyala (--host=0.0.0.0).",
-      );
-    }
-    throw error;
+    toNetworkError(
+      error,
+      "Gagal mengunggah foto ke server. Periksa koneksi internet Anda dan coba lagi.",
+    );
   }
 }
 

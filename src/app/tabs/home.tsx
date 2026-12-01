@@ -80,7 +80,7 @@ export default function HomeScreen() {
             <TouchableOpacity
               style={homeStyles.menuItem}
               activeOpacity={0.75}
-              onPress={() => handleMenuPress("Produk", "/produk")}
+              onPress={() => handleMenuPress("Produk", "/tabs/produk")}
             >
               <View style={[homeStyles.menuIconWrapper, homeStyles.iconBgBlue]}>
                 <Ionicons name="cube" size={26} color="#2563EB" />
