@@ -281,32 +281,34 @@ export async function updatePasswordApi(
   }
 }
 
-// 8. Upload Foto Profil - Gunakan base64 untuk reliability
+// 8. Upload Foto Profil - FormData sederhana tanpa base64
 export async function uploadProfilePhotoApi(
   token: string,
   asset: PhotoUploadAsset,
 ): Promise<ProfileResponse> {
   try {
-    // Baca file sebagai base64
-    const base64 = await FileSystem.readAsStringAsync(asset.uri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-
-    // Tentukan mime type
+    const formData = new FormData();
+    
+    // Buat file object untuk FormData
+    const fileUri = asset.uri;
+    const fileName = asset.fileName || `photo_${Date.now()}.jpg`;
     const mimeType = asset.mimeType || "image/jpeg";
     
-    // Kirim sebagai JSON dengan base64
+    // @ts-ignore - FormData di React Native support file object
+    formData.append('foto', {
+      uri: fileUri,
+      name: fileName,
+      type: mimeType,
+    });
+
     const response = await fetch(API_ENDPOINTS.UPDATE_PHOTO, {
       method: "POST",
       headers: {
         Accept: "application/json",
-        "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
+        // JANGAN set Content-Type, biar auto-detect multipart boundary
       },
-      body: JSON.stringify({
-        foto_base64: base64,
-        mime_type: mimeType,
-      }),
+      body: formData,
     });
 
     return await handleApiResponse<ProfileResponse>(response);
